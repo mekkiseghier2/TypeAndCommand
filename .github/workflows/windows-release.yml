@@ -52,16 +52,29 @@ jobs:
           }
 
           if (-not $wixBin) {
-            $searchRoots = @(
-              (Join-Path ${env:ProgramFiles(x86)} 'WiX Toolset*'),
-              (Join-Path $env:ProgramFiles 'WiX Toolset*'),
-              (Join-Path $env:ChocolateyInstall 'lib\wixtoolset\tools')
-            ) | Where-Object { $_ -and (Test-Path $_) }
-            foreach ($root in $searchRoots) {
-              $candle = Get-ChildItem -Path $root -Filter candle.exe -Recurse -File -ErrorAction SilentlyContinue |
-                Select-Object -First 1
-              if ($candle) {
-                $wixBin = $candle.Directory.FullName
+            $chocoWixRoot = if ($env:ChocolateyInstall) {
+              Join-Path $env:ChocolateyInstall 'lib\wixtoolset\tools'
+            }
+            $searchParents = @(
+              ${env:ProgramFiles(x86)},
+              $env:ProgramFiles,
+              $chocoWixRoot
+            ) | Where-Object { $_ -and (Test-Path -LiteralPath $_) }
+            foreach ($parent in $searchParents) {
+              $roots = if ($parent -like '*\lib\wixtoolset\tools') {
+                @(Get-Item -LiteralPath $parent -ErrorAction SilentlyContinue)
+              } else {
+                @(Get-ChildItem -Path (Join-Path $parent 'WiX Toolset*') -Directory -ErrorAction SilentlyContinue)
+              }
+              foreach ($root in $roots) {
+                $candle = Get-ChildItem -LiteralPath $root.FullName -Filter candle.exe -Recurse -File -ErrorAction SilentlyContinue |
+                  Select-Object -First 1
+                if ($candle) {
+                  $wixBin = $candle.Directory.FullName
+                  break
+                }
+              }
+              if ($wixBin) {
                 break
               }
             }
@@ -76,6 +89,33 @@ jobs:
           Write-Host "Using WiX binaries from: $wixBin"
           "WIX=$wixBin" | Add-Content -LiteralPath $env:GITHUB_ENV
           Add-Content -LiteralPath $env:GITHUB_PATH -Value $wixBin
+
+      - name: Install ImageMagick
+        shell: pwsh
+        run: |
+          choco install imagemagick --yes --no-progress
+          if ($LASTEXITCODE -ne 0) {
+            throw "Chocolatey could not install ImageMagick. Exit code: $LASTEXITCODE"
+          }
+          $magickCommand = Get-Command magick.exe -ErrorAction SilentlyContinue
+          if ($magickCommand) {
+            $magickBin = Split-Path -Parent $magickCommand.Source
+          } else {
+            $programFolders = @($env:ProgramFiles, ${env:ProgramFiles(x86)}) |
+              Where-Object { $_ -and (Test-Path -LiteralPath $_) }
+            foreach ($parent in $programFolders) {
+              $magickFile = Get-ChildItem -Path (Join-Path $parent 'ImageMagick*') -Filter magick.exe -Recurse -File -ErrorAction SilentlyContinue |
+                Select-Object -First 1
+              if ($magickFile) {
+                $magickBin = $magickFile.DirectoryName
+                break
+              }
+            }
+          }
+          if (-not $magickBin) {
+            throw 'ImageMagick was installed but magick.exe could not be located.'
+          }
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value $magickBin
 
       - name: Select release version
         id: release-version
@@ -128,7 +168,7 @@ jobs:
             throw "Build-Release.ps1 is missing from the checked-out revision: $scriptPath"
           }
           & $scriptPath -ReleaseVersion $env:RELEASE_VERSION
-          if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) {
+          if ($LASTEXITCODE -ne 0) {
             throw "Windows release packaging failed with exit code $LASTEXITCODE."
           }
 
