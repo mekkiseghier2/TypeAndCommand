@@ -76,8 +76,8 @@ $imageParent = Join-Path $dist 'app-image'
 $appImage = Join-Path $imageParent 'TypeAndCommand'
 $installerDir = Join-Path $dist 'installer'
 $msixRoot = Join-Path $dist 'msix'
-$moduleName = 'github.com.mekkiseghier.TypeAndCommand'
-$mainClass = "$moduleName/$moduleName.Keyboard"
+$mainClass = 'github.com.mekkiseghier.TypeAndCommand.Launcher'
+$runtimeModules = 'java.se,jdk.jsobject,jdk.unsupported,jdk.crypto.ec'
 $iconSource = Join-Path $resourceIcons 'icon-512.png'
 $iconFile = Join-Path $PSScriptRoot 'app.ico'
 $windowsVersion = "$ReleaseVersion.0"
@@ -122,15 +122,18 @@ Invoke-RequiredCommand -Command $magickPath -Arguments @(
     $iconFile
 )
 
-$modulePath = "$jar;$libs"
 $jpackage = Join-Path $env:JAVA_HOME 'bin\jpackage.exe'
 if (-not (Test-Path -LiteralPath $jpackage -PathType Leaf)) {
     throw "jpackage.exe was not found under JAVA_HOME: $env:JAVA_HOME"
 }
+$mainJarName = Split-Path -Leaf $jar
+Copy-Item -LiteralPath $jar -Destination (Join-Path $libs $mainJarName) -Force
 $commonArguments = @(
     '--name', 'TypeAndCommand',
-    '--module-path', $modulePath,
-    '--module', $mainClass,
+    '--input', $libs,
+    '--main-jar', $mainJarName,
+    '--main-class', $mainClass,
+    '--add-modules', $runtimeModules,
     '--app-version', $ReleaseVersion,
     '--vendor', 'Mekki Seghier',
     '--description', 'Type & Command - Floating Keyboard, Command Bar & Productivity Suite',
