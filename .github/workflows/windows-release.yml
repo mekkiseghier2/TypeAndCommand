@@ -112,15 +112,9 @@ jobs:
         shell: pwsh
         working-directory: ${{ github.workspace }}
         run: |
-          $requiredScripts = @(
-            'packaging/windows/Build-Release.ps1',
-            'packaging/windows/Sign-SideloadMsix.ps1'
-          )
-          foreach ($relativePath in $requiredScripts) {
-            $scriptPath = Join-Path $env:GITHUB_WORKSPACE $relativePath
-            if (-not (Test-Path -LiteralPath $scriptPath -PathType Leaf)) {
-              throw "Required packaging script is missing from this checkout: $scriptPath. Commit and push the complete packaging/windows directory."
-            }
+          $buildScript = Join-Path $env:GITHUB_WORKSPACE 'packaging/windows/Build-Release.ps1'
+          if (-not (Test-Path -LiteralPath $buildScript -PathType Leaf)) {
+            throw "Required packaging script is missing from this checkout: $buildScript. Commit and push packaging/windows/Build-Release.ps1."
           }
 
       - name: Build Windows release artifacts
