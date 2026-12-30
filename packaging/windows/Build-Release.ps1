@@ -61,7 +61,14 @@ function New-StoreAsset {
 
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $target = Join-Path $root 'target'
-$jar = Join-Path $target "TypeAndCommand-$ReleaseVersion.jar"
+$pomPath = Join-Path $root 'pom.xml'
+[xml]$pom = Get-Content -LiteralPath $pomPath -Raw
+$artifactId = $pom.SelectSingleNode("/*[local-name()='project']/*[local-name()='artifactId']")
+$projectVersion = $pom.SelectSingleNode("/*[local-name()='project']/*[local-name()='version']")
+if (-not $artifactId -or -not $projectVersion) {
+    throw "Could not read Maven artifactId and version from $pomPath"
+}
+$jar = Join-Path $target "$($artifactId.InnerText.Trim())-$($projectVersion.InnerText.Trim()).jar"
 $libs = Join-Path $target 'libs'
 $resourceIcons = Join-Path $root 'src\main\resources\icons'
 $dist = Join-Path $root 'dist\windows-release'
