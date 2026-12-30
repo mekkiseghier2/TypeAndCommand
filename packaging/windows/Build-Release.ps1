@@ -61,6 +61,8 @@ function New-StoreAsset {
 
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $target = Join-Path $root 'target'
+$appInput = Join-Path $target 'jpackage-input'
+$javafxModulePath = Join-Path $target 'jpackage-javafx-modules'
 $pomPath = Join-Path $root 'pom.xml'
 [xml]$pom = Get-Content -LiteralPath $pomPath -Raw
 $artifactId = $pom.SelectSingleNode("/*[local-name()='project']/*[local-name()='artifactId']")
@@ -77,7 +79,7 @@ $appImage = Join-Path $imageParent 'TypeAndCommand'
 $installerDir = Join-Path $dist 'installer'
 $msixRoot = Join-Path $dist 'msix'
 $mainClass = 'github.com.mekkiseghier.TypeAndCommand.Launcher'
-$runtimeModules = 'java.se,jdk.jsobject,jdk.unsupported,jdk.crypto.ec'
+$runtimeModules = 'java.se,java.desktop,jdk.jsobject,jdk.unsupported,jdk.unsupported.desktop,jdk.crypto.ec,javafx.base,javafx.controls,javafx.fxml,javafx.graphics,javafx.media,javafx.swing,javafx.web'
 $iconSource = Join-Path $resourceIcons 'icon-512.png'
 $iconFile = Join-Path $PSScriptRoot 'app.ico'
 $windowsVersion = "$ReleaseVersion.0"
@@ -87,6 +89,10 @@ if (-not (Test-Path -LiteralPath $jar -PathType Leaf)) {
 }
 if (-not (Test-Path -LiteralPath $libs -PathType Container)) {
     throw "Maven dependency directory not found: $libs"
+}
+$dependencyJars = @(Get-ChildItem -LiteralPath $libs -Filter '*.jar' -File)
+if ($dependencyJars.Count -eq 0) {
+    throw "No Maven dependency JARs found in $libs"
 }
 if (-not (Test-Path -LiteralPath $iconSource -PathType Leaf)) {
     throw "Application icon not found: $iconSource"
@@ -127,12 +133,29 @@ if (-not (Test-Path -LiteralPath $jpackage -PathType Leaf)) {
     throw "jpackage.exe was not found under JAVA_HOME: $env:JAVA_HOME"
 }
 $mainJarName = Split-Path -Leaf $jar
-Copy-Item -LiteralPath $jar -Destination (Join-Path $libs $mainJarName) -Force
+$javafxJars = @($dependencyJars | Where-Object {
+    $_.Name -like 'javafx-*-win.jar'
+})
+foreach ($module in @('javafx-base', 'javafx-controls', 'javafx-fxml', 'javafx-graphics', 'javafx-media', 'javafx-swing', 'javafx-web')) {
+    if (-not ($javafxJars | Where-Object { $_.BaseName -match "^$module-\d.*-win$" })) {
+        throw "JavaFX module JAR for $module was not found in $libs"
+    }
+}
+foreach ($path in @($appInput, $javafxModulePath)) {
+    if (Test-Path -LiteralPath $path) {
+        Remove-Item -LiteralPath $path -Recurse -Force
+    }
+    New-Item -ItemType Directory -Path $path -Force | Out-Null
+}
+Copy-Item -LiteralPath $dependencyJars.FullName -Destination $appInput
+Copy-Item -LiteralPath $jar -Destination (Join-Path $appInput $mainJarName)
+Copy-Item -LiteralPath $javafxJars.FullName -Destination $javafxModulePath
 $commonArguments = @(
     '--name', 'TypeAndCommand',
-    '--input', $libs,
+    '--input', $appInput,
     '--main-jar', $mainJarName,
     '--main-class', $mainClass,
+    '--module-path', $javafxModulePath,
     '--add-modules', $runtimeModules,
     '--app-version', $ReleaseVersion,
     '--vendor', 'Mekki Seghier',
