@@ -108,18 +108,46 @@ jobs:
       - name: Build Maven application
         run: mvn -B clean package -DskipTests
 
+      - name: Verify Windows packaging scripts
+        shell: pwsh
+        working-directory: ${{ github.workspace }}
+        run: |
+          $requiredScripts = @(
+            'packaging/windows/Build-Release.ps1',
+            'packaging/windows/Sign-SideloadMsix.ps1'
+          )
+          foreach ($relativePath in $requiredScripts) {
+            $scriptPath = Join-Path $env:GITHUB_WORKSPACE $relativePath
+            if (-not (Test-Path -LiteralPath $scriptPath -PathType Leaf)) {
+              throw "Required packaging script is missing from this checkout: $scriptPath. Commit and push the complete packaging/windows directory."
+            }
+          }
+
       - name: Build Windows release artifacts
         shell: pwsh
+        working-directory: ${{ github.workspace }}
         env:
           RELEASE_VERSION: ${{ steps.release-version.outputs.version }}
         run: |
-          .\packaging\windows\Build-Release.ps1 -ReleaseVersion $env:RELEASE_VERSION
+          $scriptPath = Join-Path $env:GITHUB_WORKSPACE 'packaging\windows\Build-Release.ps1'
+          if (-not (Test-Path -LiteralPath $scriptPath -PathType Leaf)) {
+            throw "Build-Release.ps1 is missing from the checked-out revision: $scriptPath"
+          }
+          & $scriptPath -ReleaseVersion $env:RELEASE_VERSION
+          if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) {
+            throw "Windows release packaging failed with exit code $LASTEXITCODE."
+          }
 
       - name: Sign separate sideload test MSIX
         if: ${{ env.MSIX_SIGNING_CERT_BASE64 != '' }}
         shell: pwsh
+        working-directory: ${{ github.workspace }}
         run: |
-          .\packaging\windows\Sign-SideloadMsix.ps1
+          $scriptPath = Join-Path $env:GITHUB_WORKSPACE 'packaging\windows\Sign-SideloadMsix.ps1'
+          if (-not (Test-Path -LiteralPath $scriptPath -PathType Leaf)) {
+            throw "Sign-SideloadMsix.ps1 is missing from the checked-out revision: $scriptPath"
+          }
+          & $scriptPath
 
       - name: Upload Windows release artifacts
         uses: actions/upload-artifact@v4
