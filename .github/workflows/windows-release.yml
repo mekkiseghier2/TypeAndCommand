@@ -28,10 +28,10 @@ jobs:
       MSIX_SIGNING_CERT_PASSWORD: ${{ secrets.MSIX_SIGNING_CERT_PASSWORD }}
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Temurin JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
@@ -40,17 +40,41 @@ jobs:
       - name: Install WiX Toolset
         shell: pwsh
         run: |
-          choco install wixtoolset --yes --no-progress
-          $wix = Get-ChildItem -Path "${env:ProgramFiles(x86)}\WiX Toolset*" -Filter candle.exe -Recurse -File |
-            Sort-Object FullName -Descending |
-            Select-Object -First 1
-          if (-not $wix) {
-            throw 'WiX Toolset candle.exe was not found after installation.'
+          choco install wixtoolset --version=3.14.1.20250415 --yes --no-progress
+          if ($LASTEXITCODE -ne 0) {
+            throw "Chocolatey could not install WiX Toolset 3.14.1. Exit code: $LASTEXITCODE"
           }
-          $wixBin = $wix.Directory.FullName
-          if (-not (Test-Path (Join-Path $wixBin 'light.exe') -PathType Leaf)) {
-            throw "WiX Toolset light.exe was not found in $wixBin."
+
+          $wixBin = $null
+          $candle = Get-Command candle.exe -ErrorAction SilentlyContinue
+          if ($candle) {
+            $wixBin = Split-Path -Parent $candle.Source
           }
+
+          if (-not $wixBin) {
+            $searchRoots = @(
+              (Join-Path ${env:ProgramFiles(x86)} 'WiX Toolset*'),
+              (Join-Path $env:ProgramFiles 'WiX Toolset*'),
+              (Join-Path $env:ChocolateyInstall 'lib\wixtoolset\tools')
+            ) | Where-Object { $_ -and (Test-Path $_) }
+            foreach ($root in $searchRoots) {
+              $candle = Get-ChildItem -Path $root -Filter candle.exe -Recurse -File -ErrorAction SilentlyContinue |
+                Select-Object -First 1
+              if ($candle) {
+                $wixBin = $candle.Directory.FullName
+                break
+              }
+            }
+          }
+
+          if (-not $wixBin -or
+              -not (Test-Path (Join-Path $wixBin 'candle.exe') -PathType Leaf) -or
+              -not (Test-Path (Join-Path $wixBin 'light.exe') -PathType Leaf)) {
+            throw "WiX 3 binaries candle.exe/light.exe were not found. Checked PATH and WiX install roots."
+          }
+
+          Write-Host "Using WiX binaries from: $wixBin"
+          "WIX=$wixBin" | Add-Content -LiteralPath $env:GITHUB_ENV
           Add-Content -LiteralPath $env:GITHUB_PATH -Value $wixBin
 
       - name: Select release version
