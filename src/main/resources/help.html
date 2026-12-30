@@ -2043,6 +2043,10 @@ Here is the script:
           <strong>Bold Button Labels</strong> (bolds key texts, Command Bar entries, and overflow items),
           <strong>Drop Shadows</strong> (off by default for snappy performance), and
           <strong>Compact Layout</strong> (hides dedicated Backspace, Delete, Menu, and right modifiers while keeping right-click Backspace on Space, Delete on Enter with red hints, Undo/Redo on arrows, and right-click modifiers).</li>
+        <li><strong>Hold-Press Fade (expanded by default, collapsible):</strong>
+          <strong>Fade on Hold Press</strong> (enabled by default; hold left mouse button on the keyboard or any pane/dialog header to smoothly fade everything and peek behind it),
+          <strong>Fade Opacity</strong> (<code>0%&ndash;90%</code>, default <code>10%</code>), and
+          <strong>Fade Delay</strong> (<code>0&ndash;1000 ms</code>, default <code>180 ms</code>). Click <strong>Reset Fade</strong> to restore all three defaults.</li>
         <li><strong>Behavior (expanded by default, collapsible):</strong>
           <strong>Action Delay</strong> (<code>10&ndash;200 ms</code>, default <code>50 ms</code>),
           <strong>Paste Settle</strong> (<code>50&ndash;400 ms</code>, default <code>150 ms</code>), and
@@ -2071,7 +2075,7 @@ Here is the script:
           </thead>
           <tbody>
           <tr><td><code>apps.json</code></td><td>All app profiles, groups, button kinds, and saved entries (saved atomically)</td></tr>
-          <tr><td><code>settings.properties</code></td><td>Colors, active <code>rainbowTheme</code>, bold labels, <code>dropShadowsEnabled</code>, <code>compactLayout</code>, sound toggle, volume, spacing, <code>delayDurationMillis</code>, <code>pasteSettleMs</code>, and Command Bar filtering settings (<code>filterActiveColor</code>, <code>filterDescColor</code>, <code>filterNoMatchColor</code>, <code>filterDescEnabled</code>, <code>filterDescPrefix</code>, <code>filterMatchMode</code>, <code>filterTypePrefixes</code>, <code>filterCaseSensitive</code>, <code>filterClearAfterRun</code>, <code>filterSortMode</code>, <code>filterVisualStyle</code>)</td></tr>
+          <tr><td><code>settings.properties</code></td><td>Colors, active <code>rainbowTheme</code>, bold labels, <code>dropShadowsEnabled</code>, <code>compactLayout</code>, <code>fadeOnHoldEnabled</code>, <code>fadeOnHoldOpacity</code>, <code>fadeOnHoldDelayMs</code>, sound toggle, volume, spacing, <code>delayDurationMillis</code>, <code>pasteSettleMs</code>, and Command Bar filtering settings (<code>filterActiveColor</code>, <code>filterDescColor</code>, <code>filterNoMatchColor</code>, <code>filterDescEnabled</code>, <code>filterDescPrefix</code>, <code>filterMatchMode</code>, <code>filterTypePrefixes</code>, <code>filterCaseSensitive</code>, <code>filterClearAfterRun</code>, <code>filterSortMode</code>, <code>filterVisualStyle</code>)</td></tr>
           <tr><td><code>help.html</code> / <code>help-theme.js</code></td><td>Offline user guide and active keyboard theme variables</td></tr>
           <tr><td><code>connection.txt</code> / <code>token.txt</code></td><td>Active loopback ports and 32-hex auth token for local bridges</td></tr>
           <tr><td><code>typeandcommand_tcp_client.py</code></td><td>Shared Python TCP client module used by bridges</td></tr>

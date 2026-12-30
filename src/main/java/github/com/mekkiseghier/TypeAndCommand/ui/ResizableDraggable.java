@@ -18,8 +18,10 @@ import javafx.scene.layout.Region;
 import javafx.scene.shape.Rectangle;
 import javafx.util.Duration;
 
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * Makes a Region draggable, optionally resizable and scalable, pinnable,
@@ -44,8 +46,13 @@ public final class ResizableDraggable {
     private double startX, startY;
     private double startW, startH;
 
+    private static volatile boolean globalFadeEnabled = true;
+    private static volatile Consumer<Boolean> globalFadeHandler;
+    private static final List<WeakReference<ResizableDraggable>> INSTANCES = new ArrayList<>();
+
     private boolean pinned = false;
     private boolean fadeOnPress = true;
+    private boolean holdingFade = false;
     private boolean suppressSceneReset = false;
     private FadeTransition fadeOut;
     private FadeTransition fadeIn;
@@ -68,6 +75,8 @@ public final class ResizableDraggable {
         if ( targets != null ) {
             this.targets.addAll( List.of( targets ) );
         }
+        INSTANCES.removeIf( ref -> ref.get() == null );
+        INSTANCES.add( new WeakReference<>( this ) );
         install();
     }
 
@@ -125,9 +134,43 @@ public final class ResizableDraggable {
         return pinned;
     }
 
+    public static boolean isGlobalFadeEnabled() {
+        return globalFadeEnabled;
+    }
+
+    public static void setGlobalFadeEnabled( boolean enabled ) {
+        globalFadeEnabled = enabled;
+        if ( !enabled ) {
+            Consumer<Boolean> handler = globalFadeHandler;
+            if ( handler != null ) {
+                handler.accept( false );
+            }
+            INSTANCES.removeIf( ref -> {
+            ResizableDraggable rd = ref.get();
+            if ( rd == null ) {
+                return true;
+            }
+            rd.holdingFade = false;
+            rd.cancelFadeAndRestoreImmediate();
+            return false;
+            } );
+        }
+    }
+
+    public static void setGlobalFadeHandler( Consumer<Boolean> handler ) {
+        globalFadeHandler = handler;
+    }
+
     public ResizableDraggable setFadeOnPress( boolean fadeOnPress ) {
         this.fadeOnPress = fadeOnPress;
         if ( !fadeOnPress ) {
+            if ( holdingFade ) {
+                holdingFade = false;
+                Consumer<Boolean> handler = globalFadeHandler;
+                if ( handler != null ) {
+                    handler.accept( false );
+                }
+            }
             cancelFadeAndRestoreImmediate();
         }
         return this;
@@ -162,6 +205,14 @@ public final class ResizableDraggable {
 
     private void resetGesture() {
         dragMode = DragMode.NONE;
+        if ( holdingFade ) {
+            holdingFade = false;
+            Consumer<Boolean> handler = globalFadeHandler;
+            if ( handler != null ) {
+                handler.accept( false );
+                return;
+            }
+        }
         cancelFadeAndRestoreImmediate();
     }
 
@@ -198,18 +249,18 @@ public final class ResizableDraggable {
 
         if ( resizable ) {
             inner.addEventFilter( MouseEvent.MOUSE_MOVED, e -> {
-                if ( pinned || !isTargetValid( e ) ) {
-                    inner.setCursor( Cursor.DEFAULT );
-                    return;
-                }
-                DragMode mode = detectResizeMode( e.getX(), e.getY() );
-                inner.setCursor( switch ( mode ) {
-                    case RESIZE_N, RESIZE_S -> Cursor.V_RESIZE;
-                    case RESIZE_E, RESIZE_W -> Cursor.H_RESIZE;
-                    case RESIZE_NE, RESIZE_SW -> Cursor.NE_RESIZE;
-                    case RESIZE_NW, RESIZE_SE -> Cursor.NW_RESIZE;
-                    default -> Cursor.MOVE;
-                } );
+            if ( pinned || !isTargetValid( e ) ) {
+                inner.setCursor( Cursor.DEFAULT );
+                return;
+            }
+            DragMode mode = detectResizeMode( e.getX(), e.getY() );
+            inner.setCursor( switch ( mode ) {
+                case RESIZE_N, RESIZE_S -> Cursor.V_RESIZE;
+                case RESIZE_E, RESIZE_W -> Cursor.H_RESIZE;
+                case RESIZE_NE, RESIZE_SW -> Cursor.NE_RESIZE;
+                case RESIZE_NW, RESIZE_SE -> Cursor.NW_RESIZE;
+                default -> Cursor.MOVE;
+            } );
             } );
         }
         else {
@@ -217,98 +268,114 @@ public final class ResizableDraggable {
         }
 
         inner.addEventFilter( MouseEvent.MOUSE_PRESSED, e -> {
-            bringToFrontSafely();
-            if ( pinned || !isTargetValid( e ) || e.getButton() != MouseButton.PRIMARY ) {
-                return;
-            }
+        bringToFrontSafely();
+        if ( pinned || !isTargetValid( e ) || e.getButton() != MouseButton.PRIMARY ) {
+            return;
+        }
 
-            clickX = e.getScreenX();
-            clickY = e.getScreenY();
+        clickX = e.getScreenX();
+        clickY = e.getScreenY();
 
-            startX = inner.getLayoutX();
-            startY = inner.getLayoutY();
+        startX = inner.getLayoutX();
+        startY = inner.getLayoutY();
 
-            if ( resizable ) {
-                startW = inner.getWidth() > 0 ? inner.getWidth() : inner.getPrefWidth();
-                startH = inner.getHeight() > 0 ? inner.getHeight() : inner.getPrefHeight();
+        if ( resizable ) {
+            startW = inner.getWidth() > 0 ? inner.getWidth() : inner.getPrefWidth();
+            startH = inner.getHeight() > 0 ? inner.getHeight() : inner.getPrefHeight();
 
-                dragMode = detectResizeMode( e.getX(), e.getY() );
-                if ( dragMode == DragMode.NONE ) {
-                    dragMode = DragMode.MOVE;
-                }
-            }
-            else {
+            dragMode = detectResizeMode( e.getX(), e.getY() );
+            if ( dragMode == DragMode.NONE ) {
                 dragMode = DragMode.MOVE;
             }
+        }
+        else {
+            dragMode = DragMode.MOVE;
+        }
 
-            if ( fadeOnPress && dragMode == DragMode.MOVE ) {
+        if ( globalFadeEnabled && fadeOnPress && dragMode == DragMode.MOVE ) {
+            holdingFade = true;
+            Consumer<Boolean> handler = globalFadeHandler;
+            if ( handler != null ) {
+                handler.accept( true );
+            }
+            else {
                 fadeIn.stop();
                 fadeOut.stop();
                 fadeOut.setFromValue( inner.getOpacity() );
                 fadeOut.playFromStart();
             }
-            else {
-                cancelFadeAndRestoreImmediate();
-            }
-            e.consume();
+        }
+        else if ( globalFadeHandler == null ) {
+            cancelFadeAndRestoreImmediate();
+        }
+        e.consume();
         } );
 
         inner.addEventFilter( MouseEvent.MOUSE_DRAGGED, e -> {
-            if ( pinned || dragMode == DragMode.NONE || e.getButton() != MouseButton.PRIMARY ) {
-                return;
-            }
+        if ( pinned || dragMode == DragMode.NONE || e.getButton() != MouseButton.PRIMARY ) {
+            return;
+        }
 
-            double dx = e.getScreenX() - clickX;
-            double dy = e.getScreenY() - clickY;
+        double dx = e.getScreenX() - clickX;
+        double dy = e.getScreenY() - clickY;
 
-            if ( dragMode == DragMode.MOVE ) {
-                moveTo( dx, dy );
-                e.consume();
-                return;
-            }
-            if ( !resizable ) {
-                return;
-            }
-
-            double newX = startX;
-            double newY = startY;
-            double newW = startW;
-            double newH = startH;
-
-            if ( dragMode.east ) {
-                newW = clampWidth( startW + dx );
-            }
-            if ( dragMode.west ) {
-                newW = clampWidth( startW - dx );
-                newX = startX + ( startW - newW );
-            }
-            if ( dragMode.south ) {
-                newH = clampHeight( startH + dy );
-            }
-            if ( dragMode.north ) {
-                newH = clampHeight( startH - dy );
-                newY = startY + ( startH - newH );
-            }
-            if ( !dragMode.north && !dragMode.south ) {
-                double requiredH = inner.minHeight( newW );
-                if ( requiredH > newH ) {
-                    newH = clampHeight( requiredH );
-                }
-            }
-
-            inner.setLayoutX( newX );
-            inner.setLayoutY( newY );
-            inner.setPrefSize( newW, newH );
-            inner.resize( newW, newH );
-            inner.requestLayout();
-            if ( parent instanceof Parent p ) {
-                p.requestLayout();
-            }
+        if ( dragMode == DragMode.MOVE ) {
+            moveTo( dx, dy );
             e.consume();
+            return;
+        }
+        if ( !resizable ) {
+            return;
+        }
+
+        double newX = startX;
+        double newY = startY;
+        double newW = startW;
+        double newH = startH;
+
+        if ( dragMode.east ) {
+            newW = clampWidth( startW + dx );
+        }
+        if ( dragMode.west ) {
+            newW = clampWidth( startW - dx );
+            newX = startX + ( startW - newW );
+        }
+        if ( dragMode.south ) {
+            newH = clampHeight( startH + dy );
+        }
+        if ( dragMode.north ) {
+            newH = clampHeight( startH - dy );
+            newY = startY + ( startH - newH );
+        }
+        if ( !dragMode.north && !dragMode.south ) {
+            double requiredH = inner.minHeight( newW );
+            if ( requiredH > newH ) {
+                newH = clampHeight( requiredH );
+            }
+        }
+
+        inner.setLayoutX( newX );
+        inner.setLayoutY( newY );
+        inner.setPrefSize( newW, newH );
+        inner.resize( newW, newH );
+        inner.requestLayout();
+        if ( parent instanceof Parent p ) {
+            p.requestLayout();
+        }
+        e.consume();
         } );
 
         inner.addEventFilter( MouseEvent.MOUSE_RELEASED, e -> {
-            if ( e.getButton() == MouseButton.PRIMARY ) {
+        if ( e.getButton() == MouseButton.PRIMARY ) {
+            boolean wasHoldingFade = holdingFade;
+            holdingFade = false;
+            Consumer<Boolean> handler = globalFadeHandler;
+            if ( handler != null ) {
+                if ( wasHoldingFade ) {
+                    handler.accept( false );
+                }
+            }
+            else {
                 fadeOut.stop();
                 if ( inner.getOpacity() < 0.999 ) {
                     fadeIn.stop();
@@ -316,53 +383,54 @@ public final class ResizableDraggable {
                     fadeIn.playFromStart();
                 }
             }
-            boolean wasDragging = dragMode != DragMode.NONE;
-            dragMode = DragMode.NONE;
-            if ( resizable && !pinned ) {
-                inner.setCursor( Cursor.DEFAULT );
-            }
-            if ( wasDragging ) {
-                e.consume();
-            }
+        }
+        boolean wasDragging = dragMode != DragMode.NONE;
+        dragMode = DragMode.NONE;
+        if ( resizable && !pinned ) {
+            inner.setCursor( Cursor.DEFAULT );
+        }
+        if ( wasDragging ) {
+            e.consume();
+        }
         } );
 
         inner.visibleProperty().addListener( ( obs, wasVisible, isVisible ) -> {
-            if ( !isVisible ) {
-                resetGesture();
-            }
+        if ( !isVisible ) {
+            resetGesture();
+        }
         } );
 
         inner.sceneProperty().addListener( ( obs, oldScene, newScene ) -> {
-            if ( newScene == null && !suppressSceneReset ) {
-                resetGesture();
-            }
+        if ( newScene == null && !suppressSceneReset ) {
+            resetGesture();
+        }
         } );
 
         if ( scalable ) {
             inner.addEventFilter( ScrollEvent.SCROLL, e -> {
-                if ( pinned || !isTargetValid( e ) ) {
-                    return;
-                }
+            if ( pinned || !isTargetValid( e ) ) {
+                return;
+            }
 
-                double factor = e.getDeltaY() > 0 ? 1.05 : 1 / 1.05;
+            double factor = e.getDeltaY() > 0 ? 1.05 : 1 / 1.05;
 
-                double w = inner.getWidth();
-                double h = inner.getHeight();
-                double mx = e.getX();
-                double my = e.getY();
-                double oldScaleX = inner.getScaleX();
-                double oldScaleY = inner.getScaleY();
-                double nextScaleX = clamp( oldScaleX * factor, 0.4, 3.0 );
-                double nextScaleY = clamp( oldScaleY * factor, 0.4, 3.0 );
-                double actualFactor = nextScaleX / oldScaleX;
+            double w = inner.getWidth();
+            double h = inner.getHeight();
+            double mx = e.getX();
+            double my = e.getY();
+            double oldScaleX = inner.getScaleX();
+            double oldScaleY = inner.getScaleY();
+            double nextScaleX = clamp( oldScaleX * factor, 0.4, 3.0 );
+            double nextScaleY = clamp( oldScaleY * factor, 0.4, 3.0 );
+            double actualFactor = nextScaleX / oldScaleX;
 
-                inner.setScaleX( nextScaleX );
-                inner.setScaleY( nextScaleY );
+            inner.setScaleX( nextScaleX );
+            inner.setScaleY( nextScaleY );
 
-                inner.setLayoutX( inner.getLayoutX() - ( mx - w / 2 ) * oldScaleX * ( actualFactor - 1 ) );
-                inner.setLayoutY( inner.getLayoutY() - ( my - h / 2 ) * oldScaleY * ( actualFactor - 1 ) );
+            inner.setLayoutX( inner.getLayoutX() - ( mx - w / 2 ) * oldScaleX * ( actualFactor - 1 ) );
+            inner.setLayoutY( inner.getLayoutY() - ( my - h / 2 ) * oldScaleY * ( actualFactor - 1 ) );
 
-                e.consume();
+            e.consume();
             } );
         }
     }

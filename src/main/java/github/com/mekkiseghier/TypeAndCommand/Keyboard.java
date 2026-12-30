@@ -40,6 +40,7 @@ import github.com.mekkiseghier.TypeAndCommand.win32.Win32Bridge;
 import javafx.animation.FadeTransition;
 import javafx.animation.Interpolator;
 import javafx.animation.ParallelTransition;
+import javafx.animation.PauseTransition;
 import javafx.animation.TranslateTransition;
 import javafx.application.Application;
 import javafx.application.Platform;
@@ -119,6 +120,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -246,6 +248,11 @@ public class Keyboard extends Application {
     private volatile boolean boldButtons = false;
     private volatile boolean dropShadowsEnabled = false;
     private volatile boolean compactLayout = false;
+    private static final int DEFAULT_HOLD_FADE_DELAY_MS = 180;
+    private static final double DEFAULT_HOLD_FADE_OPACITY = 0.10;
+    private volatile boolean fadeOnHoldEnabled = true;
+    private volatile int fadeOnHoldDelayMs = DEFAULT_HOLD_FADE_DELAY_MS;
+    private volatile double fadeOnHoldOpacity = DEFAULT_HOLD_FADE_OPACITY;
     private boolean syncingCompactLayout = false;
     private CheckBox compactLayoutCheckBox;
     private volatile int delayDurationMillis = 50;
@@ -300,6 +307,12 @@ public class Keyboard extends Application {
     private final ImageView imageViewBigFlag = new ImageView();
     private TranslateTransition translateFlagTransition;
     private ParallelTransition parallelFlagTransition;
+    private static final double HOLD_FADE_OUT_MS = 200;
+    private static final double HOLD_FADE_IN_MS = 140;
+    private final Map<Node, Double> savedFadeOpacities = new IdentityHashMap<>();
+    private final Map<Node, FadeTransition> activeFadeTransitions = new IdentityHashMap<>();
+    private PauseTransition globalFadeDelay;
+    private boolean globalFadeHeld = false;
     private FadeTransition fadeKeyboardMaxMin;
     private FadeTransition fadeKeyboardMinMax;
     private boolean draggingKeyboard = false;
@@ -588,6 +601,7 @@ public class Keyboard extends Application {
         } );
         applyButtonFontWeight( boldButtons );
         applyDropShadows( dropShadowsEnabled );
+        applyGlobalFadeEnabled( fadeOnHoldEnabled );
         applyFilterConfig();
 
         keyMap.ssvBtn.onProperty.addListener( ( obs, o, n ) -> {
@@ -960,6 +974,74 @@ public class Keyboard extends Application {
         if ( !syncingCompactLayout ) {
             audioFX.play( AudioFX.Effect.CLICK );
             setCompactLayoutMode( on );
+        }
+        } );
+
+        CheckBox fadeOnHoldToggle = new CheckBox( "Fade on Hold Press" );
+        fadeOnHoldToggle.setMinWidth( Region.USE_PREF_SIZE );
+        fadeOnHoldToggle.setMaxWidth( Double.MAX_VALUE );
+        fadeOnHoldToggle.setSelected( fadeOnHoldEnabled );
+        fadeOnHoldToggle.setFocusTraversable( false );
+        fadeOnHoldToggle.setTooltip( new Tooltip(
+                "Hold left mouse button on the keyboard or any pane/dialog header to fade everything and see behind it."
+        ) );
+
+        Slider fadeOpacitySlider = new Slider( 0, 90, Math.round( fadeOnHoldOpacity * 100.0 ) );
+        fadeOpacitySlider.getStyleClass().add( "kb-settings-slider" );
+        fadeOpacitySlider.setFocusTraversable( false );
+        fadeOpacitySlider.setMinWidth( 135 );
+        fadeOpacitySlider.setPrefWidth( 135 );
+        fadeOpacitySlider.setMaxWidth( 135 );
+        GridPane.setHgrow( fadeOpacitySlider, Priority.NEVER );
+        GridPane.setFillWidth( fadeOpacitySlider, false );
+        Label fadeOpacityValue = new Label( Math.round( fadeOpacitySlider.getValue() ) + "%" );
+        fadeOpacityValue.setMinWidth( 50 );
+        bindSliderTrackFill( fadeOpacitySlider );
+        boolean[] resettingFade = { false };
+        fadeOpacitySlider.valueProperty().addListener( ( o, ov, nv ) -> {
+        int pct = (int) ( Math.round( nv.doubleValue() / 5.0 ) * 5 );
+        fadeOnHoldOpacity = Math.clamp( pct / 100.0, 0.0, 0.90 );
+        fadeOpacityValue.setText( pct + "%" );
+        } );
+        fadeOpacitySlider.valueChangingProperty().addListener( ( o, was, is ) -> {
+        if ( !is && !resettingFade[ 0 ] ) {
+            saveSettings();
+        }
+        } );
+        fadeOpacitySlider.setOnMouseReleased( e -> {
+        if ( !resettingFade[ 0 ] ) {
+            saveSettings();
+        }
+        } );
+
+        Slider fadeDelaySlider = new Slider( 0, 1000, fadeOnHoldDelayMs );
+        fadeDelaySlider.getStyleClass().add( "kb-settings-slider" );
+        fadeDelaySlider.setFocusTraversable( false );
+        fadeDelaySlider.setMinWidth( 135 );
+        fadeDelaySlider.setPrefWidth( 135 );
+        fadeDelaySlider.setMaxWidth( 135 );
+        GridPane.setHgrow( fadeDelaySlider, Priority.NEVER );
+        GridPane.setFillWidth( fadeDelaySlider, false );
+        Label fadeDelayValue = new Label( fadeOnHoldDelayMs + " ms" );
+        fadeDelayValue.setMinWidth( 50 );
+        bindSliderTrackFill( fadeDelaySlider );
+        fadeDelaySlider.valueProperty().addListener( ( o, ov, nv ) -> {
+        int ms = (int) ( Math.round( nv.doubleValue() / 10.0 ) * 10 );
+        ms = Math.clamp( ms, 0, 1000 );
+        fadeOnHoldDelayMs = ms;
+        fadeDelayValue.setText( ms + " ms" );
+        if ( globalFadeDelay != null ) {
+            globalFadeDelay.setDuration( Duration.millis( ms ) );
+        }
+        } );
+        fadeDelaySlider.valueChangingProperty().addListener( ( o, was, is ) -> {
+        if ( !is && !resettingFade[ 0 ] ) {
+            saveSettings();
+        }
+        } );
+        fadeDelaySlider.setOnMouseReleased( e -> {
+        if ( !resettingFade[ 0 ] ) {
+            saveSettings();
         }
         } );
 
@@ -1492,7 +1574,7 @@ public class Keyboard extends Application {
         HBox colorsRow = new HBox( 16, shellColorField, btnColorField );
         colorsRow.setAlignment( Pos.CENTER_LEFT );
 
-        // 2x2 General toggles grid to keep vertical height compact
+        // Compact 2x2 General toggles grid
         GridPane generalGrid = new GridPane();
         generalGrid.setHgap( 14 );
         generalGrid.setVgap( 6 );
@@ -1505,6 +1587,68 @@ public class Keyboard extends Application {
         generalGrid.add( boldButtonsToggle, 1, 0 );
         generalGrid.add( dropShadowsToggle, 0, 1 );
         generalGrid.add( compactLayoutToggle, 1, 1 );
+
+        GridPane fadeGrid = new GridPane();
+        fadeGrid.setHgap( 10 );
+        fadeGrid.setVgap( 7 );
+        ColumnConstraints fdc0 = new ColumnConstraints();
+        fdc0.setMinWidth( Region.USE_PREF_SIZE );
+        ColumnConstraints fdc1 = new ColumnConstraints();
+        fdc1.setMinWidth( 135 );
+        fdc1.setPrefWidth( 135 );
+        fdc1.setMaxWidth( 135 );
+        fdc1.setFillWidth( false );
+        fdc1.setHgrow( Priority.NEVER );
+        ColumnConstraints fdc2 = new ColumnConstraints();
+        fdc2.setMinWidth( Region.USE_PREF_SIZE );
+        fadeGrid.getColumnConstraints().addAll( fdc0, fdc1, fdc2 );
+
+        fadeGrid.add( new Label( "Fade Opacity" ), 0, 0 );
+        fadeGrid.add( fadeOpacitySlider, 1, 0 );
+        fadeGrid.add( fadeOpacityValue, 2, 0 );
+
+        fadeGrid.add( new Label( "Fade Delay" ), 0, 1 );
+        fadeGrid.add( fadeDelaySlider, 1, 1 );
+        fadeGrid.add( fadeDelayValue, 2, 1 );
+        fadeGrid.setDisable( !fadeOnHoldEnabled );
+
+        fadeOnHoldToggle.selectedProperty().addListener( ( o, was, on ) -> {
+        fadeGrid.setDisable( !on );
+        if ( resettingFade[ 0 ] ) {
+            return;
+        }
+        audioFX.play( AudioFX.Effect.CLICK );
+        fadeOnHoldEnabled = on;
+        applyGlobalFadeEnabled( on );
+        saveSettings();
+        } );
+
+        Button resetFadeBtn = new Button( "Reset Fade" );
+        resetFadeBtn.setFocusTraversable( false );
+        resetFadeBtn.setOnAction( e -> {
+        audioFX.play( AudioFX.Effect.CLICK );
+        resettingFade[ 0 ] = true;
+        try {
+            fadeOnHoldEnabled = true;
+            fadeOnHoldOpacity = DEFAULT_HOLD_FADE_OPACITY;
+            fadeOnHoldDelayMs = DEFAULT_HOLD_FADE_DELAY_MS;
+            fadeOnHoldToggle.setSelected( true );
+            fadeOpacitySlider.setValue( Math.round( DEFAULT_HOLD_FADE_OPACITY * 100.0 ) );
+            fadeDelaySlider.setValue( DEFAULT_HOLD_FADE_DELAY_MS );
+            fadeOpacityValue.setText( Math.round( DEFAULT_HOLD_FADE_OPACITY * 100.0 ) + "%" );
+            fadeDelayValue.setText( DEFAULT_HOLD_FADE_DELAY_MS + " ms" );
+            if ( globalFadeDelay != null ) {
+                globalFadeDelay.setDuration( Duration.millis( DEFAULT_HOLD_FADE_DELAY_MS ) );
+            }
+            applyGlobalFadeEnabled( true );
+            saveSettings();
+        }
+        finally {
+            resettingFade[ 0 ] = false;
+        }
+        } );
+        HBox fadeFooter = new HBox( resetFadeBtn );
+        fadeFooter.setAlignment( Pos.CENTER_RIGHT );
 
         // Split Behavior & Audio into two distinct collapsible sections
         GridPane behaviorGrid = new GridPane();
@@ -1849,6 +1993,7 @@ public class Keyboard extends Application {
         filteringFooter.setAlignment( Pos.CENTER_RIGHT );
 
         TitledPane generalSection = settingsTitledSection( "General", true, generalGrid );
+        TitledPane fadeSection = settingsTitledSection( "Hold-Press Fade", true, fadeOnHoldToggle, fadeGrid, fadeFooter );
         TitledPane behaviorSection = settingsTitledSection( "Behavior", true, behaviorGrid, behaviorFooter );
         TitledPane audioSection = settingsTitledSection( "Audio", true, soundToggle, audioGrid );
         TitledPane filteringSection = settingsTitledSection( "Filtering", true, filterColorsRow, filterCombosGrid, filterTogglesGrid, filteringFooter );
@@ -1859,7 +2004,7 @@ public class Keyboard extends Application {
 
         TitledPane keyGroupsSection = settingsTitledSection( "Key Groups (Edit Current Theme)", true, groupHeaderRow, groupsListBox, groupsFooter );
 
-        VBox body = new VBox( 5, generalSection, behaviorSection, audioSection, filteringSection, appearanceSection, keyGroupsSection );
+        VBox body = new VBox( 5, generalSection, fadeSection, behaviorSection, audioSection, filteringSection, appearanceSection, keyGroupsSection );
         body.getStyleClass().add( "kb-settings-body" );
         body.setFillWidth( true );
         body.setMinWidth( 0 );
@@ -2903,27 +3048,15 @@ public class Keyboard extends Application {
         if ( fadeKeyboardMaxMin != null ) {
             fadeKeyboardMaxMin.stop();
         }
+        if ( fadeKeyboardMinMax != null ) {
+            fadeKeyboardMinMax.stop();
+        }
         if ( kbp == null ) {
             return;
         }
         kbp.setCursor( customCursor );
         clampKeyboardIntoBounds();
-        LicenseManager lm = LicenseManager.getInstance();
-        double targetOpacity = ( !lm.initialCheckCompletedProperty().get() || lm.isAllowed() ) ? 1.0 : 0.25;
-        if ( fadeKeyboardMinMax != null ) {
-            fadeKeyboardMinMax.stop();
-            if ( kbp.getOpacity() < targetOpacity ) {
-                fadeKeyboardMinMax.setFromValue( kbp.getOpacity() );
-                fadeKeyboardMinMax.setToValue( targetOpacity );
-                fadeKeyboardMinMax.playFromStart();
-            }
-            else {
-                kbp.setOpacity( targetOpacity );
-            }
-        }
-        else {
-            kbp.setOpacity( targetOpacity );
-        }
+        setGlobalFadeHeld( false );
     }
 
     private void addHandlers() {
@@ -2938,10 +3071,7 @@ public class Keyboard extends Application {
         }
         draggingKeyboard = true;
         kbp.setCursor( Cursor.MOVE );
-        fadeKeyboardMinMax.stop();
-        fadeKeyboardMaxMin.stop();
-        fadeKeyboardMaxMin.setFromValue( kbp.getOpacity() );
-        fadeKeyboardMaxMin.playFromStart();
+        setGlobalFadeHeld( true );
         initialX = event.getScreenX() - kbp.getLayoutX();
         initialY = event.getScreenY() - kbp.getLayoutY();
         event.consume();
@@ -2961,6 +3091,9 @@ public class Keyboard extends Application {
         } );
 
         scene.addEventFilter( MouseEvent.MOUSE_RELEASED, event -> {
+        if ( event.getButton() == MouseButton.PRIMARY && globalFadeHeld ) {
+            setGlobalFadeHeld( false );
+        }
         if ( !draggingKeyboard ) {
             return;
         }
@@ -2969,6 +3102,9 @@ public class Keyboard extends Application {
         } );
 
         scene.addEventFilter( MouseEvent.MOUSE_MOVED, event -> {
+        if ( globalFadeHeld && !event.isPrimaryButtonDown() ) {
+            setGlobalFadeHeld( false );
+        }
         if ( draggingKeyboard && !event.isPrimaryButtonDown() ) {
             stopKeyboardDrag();
         }
@@ -3114,6 +3250,7 @@ public class Keyboard extends Application {
         boolean allowed = lm.isAllowed();
         if ( !allowed ) {
             draggingKeyboard = false;
+            restoreGlobalFadeImmediate();
             if ( fadeKeyboardMaxMin != null ) {
                 fadeKeyboardMaxMin.stop();
             }
@@ -3347,7 +3484,126 @@ public class Keyboard extends Application {
         } );
     }
 
+    private double getKeyboardTargetOpacity() {
+        LicenseManager lm = LicenseManager.getInstance();
+        return ( !lm.initialCheckCompletedProperty().get() || lm.isAllowed() ) ? 1.0 : 0.25;
+    }
+
+    private void applyGlobalFadeEnabled( boolean enabled ) {
+        fadeOnHoldEnabled = enabled;
+        ResizableDraggable.setGlobalFadeEnabled( enabled );
+        if ( !enabled ) {
+            restoreGlobalFadeImmediate();
+        }
+    }
+
+    private void stopActiveFadeTransitions() {
+        for ( FadeTransition ft : activeFadeTransitions.values() ) {
+            ft.stop();
+        }
+        activeFadeTransitions.clear();
+    }
+
+    private void startGlobalFadeOut() {
+        if ( !fadeOnHoldEnabled || globalPane == null ) {
+            return;
+        }
+        stopActiveFadeTransitions();
+        for ( Node node : globalPane.getChildren() ) {
+            if ( node == null || node == overlay || !node.isVisible() ) {
+                continue;
+            }
+            savedFadeOpacities.putIfAbsent( node, node == kbp ? getKeyboardTargetOpacity() : node.getOpacity() );
+            double current = node.getOpacity();
+            double target = Math.min( current, Math.clamp( fadeOnHoldOpacity, 0.0, 0.90 ) );
+            FadeTransition ft = new FadeTransition( Duration.millis( HOLD_FADE_OUT_MS ), node );
+            ft.setFromValue( current );
+            ft.setToValue( target );
+            ft.setInterpolator( Interpolator.EASE_OUT );
+            activeFadeTransitions.put( node, ft );
+            ft.playFromStart();
+        }
+    }
+
+    private void setGlobalFadeHeld( boolean held ) {
+        if ( held ) {
+            if ( !fadeOnHoldEnabled || globalFadeHeld ) {
+                return;
+            }
+            globalFadeHeld = true;
+            if ( fadeOnHoldDelayMs > 0 && globalFadeDelay != null ) {
+                globalFadeDelay.stop();
+                globalFadeDelay.setDuration( Duration.millis( fadeOnHoldDelayMs ) );
+                globalFadeDelay.playFromStart();
+            }
+            else {
+                startGlobalFadeOut();
+            }
+            return;
+        }
+        globalFadeHeld = false;
+        if ( globalFadeDelay != null ) {
+            globalFadeDelay.stop();
+        }
+        if ( savedFadeOpacities.isEmpty() && activeFadeTransitions.isEmpty() ) {
+            return;
+        }
+        stopActiveFadeTransitions();
+        List<Map.Entry<Node, Double>> toRestore = new ArrayList<>( savedFadeOpacities.entrySet() );
+        int[] remaining = { toRestore.size() };
+        if ( remaining[ 0 ] == 0 ) {
+            savedFadeOpacities.clear();
+            return;
+        }
+        for ( Map.Entry<Node, Double> entry : toRestore ) {
+            Node node = entry.getKey();
+            double target = node == kbp ? getKeyboardTargetOpacity() : entry.getValue();
+            double current = node.getOpacity();
+            if ( Math.abs( current - target ) < 0.005 ) {
+                node.setOpacity( target );
+                if ( --remaining[ 0 ] == 0 ) {
+                    savedFadeOpacities.clear();
+                }
+                continue;
+            }
+            FadeTransition ft = new FadeTransition( Duration.millis( HOLD_FADE_IN_MS ), node );
+            ft.setFromValue( current );
+            ft.setToValue( target );
+            ft.setInterpolator( Interpolator.EASE_OUT );
+            ft.setOnFinished( e -> {
+            activeFadeTransitions.remove( node, ft );
+            if ( !globalFadeHeld && --remaining[ 0 ] == 0 ) {
+                savedFadeOpacities.clear();
+            }
+            } );
+            activeFadeTransitions.put( node, ft );
+            ft.playFromStart();
+        }
+    }
+
+    private void restoreGlobalFadeImmediate() {
+        globalFadeHeld = false;
+        if ( globalFadeDelay != null ) {
+            globalFadeDelay.stop();
+        }
+        stopActiveFadeTransitions();
+        for ( Map.Entry<Node, Double> entry : savedFadeOpacities.entrySet() ) {
+            Node node = entry.getKey();
+            node.setOpacity( node == kbp ? getKeyboardTargetOpacity() : entry.getValue() );
+        }
+        savedFadeOpacities.clear();
+    }
+
     private void setupFading() {
+        globalFadeDelay = new PauseTransition( Duration.millis( fadeOnHoldDelayMs ) );
+        globalFadeDelay.setOnFinished( e -> {
+        if ( globalFadeHeld && fadeOnHoldEnabled ) {
+            startGlobalFadeOut();
+        }
+        } );
+        ResizableDraggable.setGlobalFadeHandler( this::setGlobalFadeHeld );
+        ResizableDraggable.setGlobalFadeEnabled( fadeOnHoldEnabled );
+
         fadeKeyboardMaxMin = new FadeTransition( Duration.millis( 100 ), kbp );
         fadeKeyboardMaxMin.setDelay( Duration.millis( 500 ) );
         fadeKeyboardMaxMin.setFromValue( 1.0 );
@@ -3570,6 +3826,25 @@ public class Keyboard extends Application {
                 launchAtStartup = true;
                 setLaunchAtStartup( true );
             }
+            if ( p.containsKey( "fadeOnHoldEnabled" ) ) {
+                fadeOnHoldEnabled = Boolean.parseBoolean( p.getProperty( "fadeOnHoldEnabled" ) );
+            }
+            if ( p.containsKey( "fadeOnHoldOpacity" ) ) {
+                try {
+                    fadeOnHoldOpacity = Math.clamp( Double.parseDouble( p.getProperty( "fadeOnHoldOpacity" ) ), 0.0, 0.90 );
+                }
+                catch ( Exception ignored ) {
+                    fadeOnHoldOpacity = DEFAULT_HOLD_FADE_OPACITY;
+                }
+            }
+            if ( p.containsKey( "fadeOnHoldDelayMs" ) ) {
+                try {
+                    fadeOnHoldDelayMs = Math.clamp( Integer.parseInt( p.getProperty( "fadeOnHoldDelayMs" ) ), 0, 1000 );
+                }
+                catch ( Exception ignored ) {
+                    fadeOnHoldDelayMs = DEFAULT_HOLD_FADE_DELAY_MS;
+                }
+            }
             if ( p.containsKey( "soundEnabled" ) ) {
                 audioFX.setEnabled( Boolean.parseBoolean( p.getProperty( "soundEnabled" ) ) );
             }
@@ -3665,6 +3940,9 @@ public class Keyboard extends Application {
             p.setProperty( "boldButtons", Boolean.toString( boldButtons ) );
             p.setProperty( "dropShadowsEnabled", Boolean.toString( dropShadowsEnabled ) );
             p.setProperty( "compactLayout", Boolean.toString( compactLayout ) );
+            p.setProperty( "fadeOnHoldEnabled", Boolean.toString( fadeOnHoldEnabled ) );
+            p.setProperty( "fadeOnHoldOpacity", Double.toString( fadeOnHoldOpacity ) );
+            p.setProperty( "fadeOnHoldDelayMs", Integer.toString( fadeOnHoldDelayMs ) );
             p.setProperty( "launchAtStartup", Boolean.toString( launchAtStartup ) );
             p.setProperty( "soundEnabled", Boolean.toString( audioFX.isEnabled() ) );
             p.setProperty( "masterVolume", Double.toString( audioFX.getMasterVolume() ) );
