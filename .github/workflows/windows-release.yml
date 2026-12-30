@@ -208,4 +208,5 @@ jobs:
           files: |
             dist/windows-release/TypeAndCommand-Test-Portable-win-x64.zip
             dist/windows-release/TypeAndCommand-Standalone-Installer-win-x64.exe
-            dist/windows-release/TypeAndCommand-MicrosoftStore-x64.msix
+            dist/windows-release/TypeAndCommand-MicrosoftStore-x64.msix 
+            
