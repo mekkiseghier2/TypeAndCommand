@@ -1,0 +1,13 @@
+{
+  "autodeskProduct": "Fusion",
+  "type": "addin",
+  "id": "typeandcommand-fusion360-bridge",
+  "author": "Mekki Seghier",
+  "description": {
+    "": "Connects Autodesk Fusion 360 to Type & Command over localhost."
+  },
+  "version": "1.0.0",
+  "runOnStartup": true,
+  "supportedOS": "windows|mac",
+  "editEnabled": true
+}

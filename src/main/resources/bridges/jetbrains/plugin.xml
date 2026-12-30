@@ -1,0 +1,12 @@
+<idea-plugin>
+  <id>com.mekkiseghier.typeandcommand</id>
+  <name>TypeAndCommand Bridge</name>
+  <version>1.0.0</version>
+  <vendor>TypeAndCommand</vendor>
+  <description>Connects JetBrains IDEs to TypeAndCommand.</description>
+  <depends>com.intellij.modules.platform</depends>
+  <applicationListeners>
+    <listener class="com.mekkiseghier.typeandcommand.jetbrains.TypeAndCommandJetBrainsBridge"
+              topic="com.intellij.ide.AppLifecycleListener"/>
+  </applicationListeners>
+</idea-plugin>

@@ -1,0 +1,17 @@
+{
+  "name": "typeandcommand-bridge",
+  "displayName": "Type & Command Bridge",
+  "description": "Connects this editor to Type & Command over localhost.",
+  "version": "1.0.0",
+  "publisher": "typeandcommand",
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./extension.js",
+  "categories": [
+    "Other"
+  ]
+}
