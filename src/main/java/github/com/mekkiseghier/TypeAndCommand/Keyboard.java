@@ -141,7 +141,7 @@ public class Keyboard extends Application {
     private static final double KEY_ROW_HEIGHT = 36;
     private static final int PASTE_SETTLE_MS = 150;
     private static final double KEYBOARD_SP = 3;
-    private static final double KEYBOARD_R = 12;
+    private static final double KEYBOARD_R = 18;
     private static final double DEFAULT_SPACING = 0.5;
     private double keySpacing = DEFAULT_SPACING;
     private static final String NUM_TC = "#cbd5e1";
@@ -162,7 +162,7 @@ public class Keyboard extends Application {
     private static final String DEFAULT_FILTER_DESC_PREFIX = ".";
     private static final String STARTUP_REG_KEY = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
     private static final String STARTUP_REG_VALUE = "TypeAndCommand";
-    private static final List<String> PRESET_TABS = List.of( "Dark BG", "Dark Text", "Glass" );
+    private static final List<String> PRESET_TABS = List.of( "Dark Text", "Dark BG", "Glass" );
     private static final List<ThemePreset> THEME_PRESETS = List.of(
             // ==================== Dark BG (28) ====================
             new ThemePreset( "Obsidian Jewel", "#0b0e14", "#272e3d", "Dark BG", "db-obsidian-jewel" ),
@@ -246,6 +246,7 @@ public class Keyboard extends Application {
     private String activeThemeStyle = "";
     private volatile boolean launchAtStartup = true;
     private volatile boolean boldButtons = false;
+    private volatile boolean boldEntries = false;
     private volatile boolean dropShadowsEnabled = false;
     private volatile boolean compactLayout = false;
     private static final int DEFAULT_HOLD_FADE_DELAY_MS = 180;
@@ -309,10 +310,14 @@ public class Keyboard extends Application {
     private ParallelTransition parallelFlagTransition;
     private static final double HOLD_FADE_OUT_MS = 200;
     private static final double HOLD_FADE_IN_MS = 140;
+    private static final double FADE_CANCEL_MOVE_PX = 4.0;
     private final Map<Node, Double> savedFadeOpacities = new IdentityHashMap<>();
     private final Map<Node, FadeTransition> activeFadeTransitions = new IdentityHashMap<>();
     private PauseTransition globalFadeDelay;
     private boolean globalFadeHeld = false;
+    private boolean globalFadeCancelledByMove = false;
+    private double keyboardPressScreenX = 0;
+    private double keyboardPressScreenY = 0;
     private FadeTransition fadeKeyboardMaxMin;
     private FadeTransition fadeKeyboardMinMax;
     private boolean draggingKeyboard = false;
@@ -599,7 +604,8 @@ public class Keyboard extends Application {
             }
         }
         } );
-        applyButtonFontWeight( boldButtons );
+        applyKeysFontWeight( boldButtons );
+        applyEntriesFontWeight( boldEntries );
         applyDropShadows( dropShadowsEnabled );
         applyGlobalFadeEnabled( fadeOnHoldEnabled );
         applyFilterConfig();
@@ -935,15 +941,29 @@ public class Keyboard extends Application {
         saveSettings();
         } );
 
-        CheckBox boldButtonsToggle = new CheckBox( "Bold Button Labels" );
-        boldButtonsToggle.setMinWidth( Region.USE_PREF_SIZE );
-        boldButtonsToggle.setMaxWidth( Double.MAX_VALUE );
-        boldButtonsToggle.setSelected( boldButtons );
-        boldButtonsToggle.setFocusTraversable( false );
-        boldButtonsToggle.selectedProperty().addListener( ( o, was, on ) -> {
+        CheckBox boldKeysToggle = new CheckBox( "Bold Key Labels" );
+        boldKeysToggle.setMinWidth( Region.USE_PREF_SIZE );
+        boldKeysToggle.setMaxWidth( Double.MAX_VALUE );
+        boldKeysToggle.setSelected( boldButtons );
+        boldKeysToggle.setFocusTraversable( false );
+        boldKeysToggle.setTooltip( new Tooltip( "Bold labels on keyboard keys (Navigators, Modifiers, and Deletes always keep bold primary text)." ) );
+        boldKeysToggle.selectedProperty().addListener( ( o, was, on ) -> {
         audioFX.play( AudioFX.Effect.CLICK );
         boldButtons = on;
-        applyButtonFontWeight( on );
+        applyKeysFontWeight( on );
+        saveSettings();
+        } );
+
+        CheckBox boldEntriesToggle = new CheckBox( "Bold Entry Labels" );
+        boldEntriesToggle.setMinWidth( Region.USE_PREF_SIZE );
+        boldEntriesToggle.setMaxWidth( Double.MAX_VALUE );
+        boldEntriesToggle.setSelected( boldEntries );
+        boldEntriesToggle.setFocusTraversable( false );
+        boldEntriesToggle.setTooltip( new Tooltip( "Bold labels on Command Bar entry buttons and overflow menu items." ) );
+        boldEntriesToggle.selectedProperty().addListener( ( o, was, on ) -> {
+        audioFX.play( AudioFX.Effect.CLICK );
+        boldEntries = on;
+        applyEntriesFontWeight( on );
         saveSettings();
         } );
 
@@ -1574,7 +1594,7 @@ public class Keyboard extends Application {
         HBox colorsRow = new HBox( 16, shellColorField, btnColorField );
         colorsRow.setAlignment( Pos.CENTER_LEFT );
 
-        // Compact 2x2 General toggles grid
+        // Compact 2-column General toggles grid
         GridPane generalGrid = new GridPane();
         generalGrid.setHgap( 14 );
         generalGrid.setVgap( 6 );
@@ -1584,9 +1604,10 @@ public class Keyboard extends Application {
         gc1.setPercentWidth( 50 );
         generalGrid.getColumnConstraints().addAll( gc0, gc1 );
         generalGrid.add( launchAtStartupToggle, 0, 0 );
-        generalGrid.add( boldButtonsToggle, 1, 0 );
-        generalGrid.add( dropShadowsToggle, 0, 1 );
-        generalGrid.add( compactLayoutToggle, 1, 1 );
+        generalGrid.add( compactLayoutToggle, 1, 0 );
+        generalGrid.add( boldKeysToggle, 0, 1 );
+        generalGrid.add( boldEntriesToggle, 1, 1 );
+        generalGrid.add( dropShadowsToggle, 0, 2, 2, 1 );
 
         GridPane fadeGrid = new GridPane();
         fadeGrid.setHgap( 10 );
@@ -2535,10 +2556,13 @@ public class Keyboard extends Application {
         return true;
     }
 
-    private void applyButtonFontWeight( boolean bold ) {
+    private void applyKeysFontWeight( boolean bold ) {
         if ( keyMap != null ) {
             keyMap.setAllButtonsBold( bold );
         }
+    }
+
+    private void applyEntriesFontWeight( boolean bold ) {
         if ( commandBar != null ) {
             commandBar.setButtonsBold( bold );
         }
@@ -2665,7 +2689,8 @@ public class Keyboard extends Application {
             catch ( Exception ignored ) {
             }
         }
-        applyButtonFontWeight( boldButtons );
+        applyKeysFontWeight( boldButtons );
+        applyEntriesFontWeight( boldEntries );
         keyboard.requestLayout();
     }
 
@@ -3045,6 +3070,7 @@ public class Keyboard extends Application {
 
     private void stopKeyboardDrag() {
         draggingKeyboard = false;
+        globalFadeCancelledByMove = false;
         if ( fadeKeyboardMaxMin != null ) {
             fadeKeyboardMaxMin.stop();
         }
@@ -3060,6 +3086,12 @@ public class Keyboard extends Application {
     }
 
     private void addHandlers() {
+        scene.addEventFilter( MouseEvent.MOUSE_PRESSED, event -> {
+        if ( event.getButton() == MouseButton.PRIMARY ) {
+            globalFadeCancelledByMove = false;
+        }
+        } );
+
         kbp.addEventFilter( MouseEvent.MOUSE_PRESSED, event -> {
         if ( draggingKeyboard ) {
             stopKeyboardDrag();
@@ -3070,6 +3102,9 @@ public class Keyboard extends Application {
             return;
         }
         draggingKeyboard = true;
+        globalFadeCancelledByMove = false;
+        keyboardPressScreenX = event.getScreenX();
+        keyboardPressScreenY = event.getScreenY();
         kbp.setCursor( Cursor.MOVE );
         setGlobalFadeHeld( true );
         initialX = event.getScreenX() - kbp.getLayoutX();
@@ -3085,14 +3120,21 @@ public class Keyboard extends Application {
             stopKeyboardDrag();
             return;
         }
+        if ( globalFadeHeld && Math.hypot( event.getScreenX() - keyboardPressScreenX, event.getScreenY() - keyboardPressScreenY ) >= FADE_CANCEL_MOVE_PX ) {
+            globalFadeCancelledByMove = true;
+            setGlobalFadeHeld( false );
+        }
         kbp.setLayoutX( event.getScreenX() - initialX );
         kbp.setLayoutY( event.getScreenY() - initialY );
         event.consume();
         } );
 
         scene.addEventFilter( MouseEvent.MOUSE_RELEASED, event -> {
-        if ( event.getButton() == MouseButton.PRIMARY && globalFadeHeld ) {
-            setGlobalFadeHeld( false );
+        if ( event.getButton() == MouseButton.PRIMARY ) {
+            globalFadeCancelledByMove = false;
+            if ( globalFadeHeld ) {
+                setGlobalFadeHeld( false );
+            }
         }
         if ( !draggingKeyboard ) {
             return;
@@ -3102,8 +3144,11 @@ public class Keyboard extends Application {
         } );
 
         scene.addEventFilter( MouseEvent.MOUSE_MOVED, event -> {
-        if ( globalFadeHeld && !event.isPrimaryButtonDown() ) {
-            setGlobalFadeHeld( false );
+        if ( !event.isPrimaryButtonDown() ) {
+            globalFadeCancelledByMove = false;
+            if ( globalFadeHeld ) {
+                setGlobalFadeHeld( false );
+            }
         }
         if ( draggingKeyboard && !event.isPrimaryButtonDown() ) {
             stopKeyboardDrag();
@@ -3527,7 +3572,7 @@ public class Keyboard extends Application {
 
     private void setGlobalFadeHeld( boolean held ) {
         if ( held ) {
-            if ( !fadeOnHoldEnabled || globalFadeHeld ) {
+            if ( !fadeOnHoldEnabled || globalFadeHeld || globalFadeCancelledByMove ) {
                 return;
             }
             globalFadeHeld = true;
@@ -3583,6 +3628,7 @@ public class Keyboard extends Application {
 
     private void restoreGlobalFadeImmediate() {
         globalFadeHeld = false;
+        globalFadeCancelledByMove = false;
         if ( globalFadeDelay != null ) {
             globalFadeDelay.stop();
         }
@@ -3810,6 +3856,12 @@ public class Keyboard extends Application {
             if ( p.containsKey( "boldButtons" ) ) {
                 boldButtons = Boolean.parseBoolean( p.getProperty( "boldButtons" ) );
             }
+            if ( p.containsKey( "boldEntries" ) ) {
+                boldEntries = Boolean.parseBoolean( p.getProperty( "boldEntries" ) );
+            }
+            else {
+                boldEntries = boldButtons;
+            }
             if ( p.containsKey( "dropShadowsEnabled" ) ) {
                 dropShadowsEnabled = Boolean.parseBoolean( p.getProperty( "dropShadowsEnabled" ) );
             }
@@ -3938,6 +3990,7 @@ public class Keyboard extends Application {
             p.setProperty( "buttonColor", buttonColor );
             p.setProperty( "rainbowTheme", rainbowTheme );
             p.setProperty( "boldButtons", Boolean.toString( boldButtons ) );
+            p.setProperty( "boldEntries", Boolean.toString( boldEntries ) );
             p.setProperty( "dropShadowsEnabled", Boolean.toString( dropShadowsEnabled ) );
             p.setProperty( "compactLayout", Boolean.toString( compactLayout ) );
             p.setProperty( "fadeOnHoldEnabled", Boolean.toString( fadeOnHoldEnabled ) );

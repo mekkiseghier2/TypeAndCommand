@@ -1071,6 +1071,13 @@ public final class KeyMap {
         return true;
     }
 
+    private boolean isAlwaysBoldPrimary( Key k ) {
+        return navigators.contains( k )
+               || modifiers.contains( k )
+               || deleters.contains( k )
+               || k == DIVIDE || k == MULTIPLY || k == SUBTRACT || k == ADD || k == NUMPAD_ENTER;
+    }
+
     public void setAllButtonsBold( boolean bold ) {
         for ( Key k : allKeys ) {
             if ( bold ) {
@@ -1078,6 +1085,9 @@ public final class KeyMap {
             }
             else {
                 k.fwn();
+                if ( isAlwaysBoldPrimary( k ) ) {
+                    k.fwp();
+                }
             }
         }
         for ( Key k : toolButtons ) {

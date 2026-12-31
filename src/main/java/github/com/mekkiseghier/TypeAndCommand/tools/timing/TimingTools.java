@@ -1899,6 +1899,9 @@ public class TimingTools extends VBox {
         private void showConfig( Tool t ) {
             clearConfig();
             configNode = createPrompt( t );
+            boolean paused = t.paused.get();
+            configNode.setDisable( paused );
+            configNode.setOpacity( paused ? 0.55 : 1.0 );
             configTool = t;
             content.getChildren().add( configNode );
         }
@@ -1988,6 +1991,10 @@ public class TimingTools extends VBox {
             if ( exp ) {
                 if ( configTool != t || configNode == null ) {
                     showConfig( t );
+                }
+                if ( configNode != null ) {
+                    configNode.setDisable( paused );
+                    configNode.setOpacity( paused ? 0.55 : 1.0 );
                 }
             }
             else {

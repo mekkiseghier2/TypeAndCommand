@@ -34,6 +34,7 @@ public final class ResizableDraggable {
     private static final double MIN_HEIGHT = 60;
     private static final double MIN_VISIBLE_HANDLE_X = 48;
     private static final double MIN_VISIBLE_HANDLE_Y = 32;
+    private static final double FADE_CANCEL_MOVE_PX = 4.0;
 
     private final Region inner;
     private final Node parent;
@@ -203,6 +204,21 @@ public final class ResizableDraggable {
         inner.setOpacity( 1.0 );
     }
 
+    private void cancelHoldFadeForMove() {
+        holdingFade = false;
+        Consumer<Boolean> handler = globalFadeHandler;
+        if ( handler != null ) {
+            handler.accept( false );
+            return;
+        }
+        fadeOut.stop();
+        if ( inner.getOpacity() < 0.999 ) {
+            fadeIn.stop();
+            fadeIn.setFromValue( inner.getOpacity() );
+            fadeIn.playFromStart();
+        }
+    }
+
     private void resetGesture() {
         dragMode = DragMode.NONE;
         if ( holdingFade ) {
@@ -320,6 +336,9 @@ public final class ResizableDraggable {
         double dy = e.getScreenY() - clickY;
 
         if ( dragMode == DragMode.MOVE ) {
+            if ( holdingFade && Math.hypot( dx, dy ) >= FADE_CANCEL_MOVE_PX ) {
+                cancelHoldFadeForMove();
+            }
             moveTo( dx, dy );
             e.consume();
             return;

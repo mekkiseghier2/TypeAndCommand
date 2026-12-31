@@ -89,8 +89,8 @@
             linear-gradient(to bottom, -kb-outer-top, -kb-outer-bottom),
             linear-gradient(to bottom, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.04) 28%, rgba(255, 255, 255, 0.0) 32%);
     -fx-background-insets: 0, 1, 2, 2;
-    -fx-background-radius: 12, 11, 10, 10;
-    -fx-padding: 4.2 4.8 4.2 4.8;
+    -fx-background-radius: 18, 17, 16, 16;
+    -fx-padding: 5.2 6.0 5.2 6.0;
 }
 
 .kb-light-shell .kb-keyboard,
@@ -101,7 +101,7 @@
             linear-gradient(to bottom, -kb-outer-top, -kb-outer-bottom),
             linear-gradient(to bottom, rgba(255, 255, 255, 0.42) 0%, rgba(255, 255, 255, 0.10) 26%, rgba(255, 255, 255, 0.0) 30%);
     -fx-background-insets: 0, 1, 2, 2;
-    -fx-background-radius: 12, 11, 10, 10;
+    -fx-background-radius: 18, 17, 16, 16;
 }
 
 .kb-shadow-bg {
@@ -1625,11 +1625,12 @@
 }
 
 .kb-timing-controls {
-    -fx-background-color: -kb-tray-bg;
-    -fx-border-color: -kb-border-subtle;
+    -fx-background-color: rgba(0, 0, 0, 0.24), -kb-tray-bg;
+    -fx-background-insets: 0, 1;
+    -fx-background-radius: 8, 7;
+    -fx-border-color: rgba(255, 255, 255, 0.16);
     -fx-border-width: 1;
     -fx-border-radius: 8;
-    -fx-background-radius: 8;
     -fx-padding: 6;
 }
 
@@ -1713,12 +1714,13 @@
 }
 
 .kb-timing-tools .list-view {
-    -fx-background-color: -kb-timing-viewport;
-    -fx-background-radius: 8;
-    -fx-border-color: -kb-border-subtle;
+    -fx-background-color: rgba(0, 0, 0, 0.36), derive(-kb-dialog-bg, -24%);
+    -fx-background-insets: 0, 1;
+    -fx-background-radius: 8, 7;
+    -fx-border-color: rgba(255, 255, 255, 0.16);
     -fx-border-width: 1;
     -fx-border-radius: 8;
-    -fx-padding: 4;
+    -fx-padding: 5;
 }
 
 .kb-timing-tools .list-view .virtual-flow,
@@ -2481,26 +2483,34 @@
 
 .list-cell.kb-tool-cell-alarm,
 .list-cell.kb-tool-cell-timer,
-.list-cell.kb-tool-cell-reminder {
-    -fx-background-insets: 3 4 3 4;
-    -fx-background-radius: 8;
-    -fx-padding: 8 10;
-    -fx-border-width: 1 1 1 3;
-    -fx-border-insets: 3 4 3 4;
-    -fx-border-radius: 8;
-    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.14), 5, 0.0, 0, 1);
+.list-cell.kb-tool-cell-reminder,
+.list-cell.kb-tool-cell-alarm:odd,
+.list-cell.kb-tool-cell-timer:odd,
+.list-cell.kb-tool-cell-reminder:odd {
+    -fx-background-color:
+            rgba(0, 0, 0, 0.62),
+            linear-gradient(to bottom, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.03) 35%, rgba(0, 0, 0, 0.18)),
+            linear-gradient(to bottom, derive(-kb-surface, 22%), derive(-kb-surface, 4%));
+    -fx-background-insets: 4 5 4 5, 5 6 5 6, 6 7 6 7;
+    -fx-background-radius: 9, 8, 7;
+    -fx-padding: 10 12 10 12;
+    -fx-border-width: 1 1 1.5 4;
+    -fx-border-insets: 4 5 4 5;
+    -fx-border-radius: 9;
+    -fx-text-fill: -text;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.34), 6, 0.0, 0, 2);
 }
 
 .list-cell.kb-tool-cell-alarm {
-    -fx-border-color: -kb-border-subtle -kb-border-subtle -kb-border-subtle #f59e0b;
+    -fx-border-color: rgba(255, 255, 255, 0.20) rgba(255, 255, 255, 0.18) rgba(0, 0, 0, 0.50) #f59e0b;
 }
 
 .list-cell.kb-tool-cell-timer {
-    -fx-border-color: -kb-border-subtle -kb-border-subtle -kb-border-subtle #38bdf8;
+    -fx-border-color: rgba(255, 255, 255, 0.20) rgba(255, 255, 255, 0.18) rgba(0, 0, 0, 0.50) #38bdf8;
 }
 
 .list-cell.kb-tool-cell-reminder {
-    -fx-border-color: -kb-border-subtle -kb-border-subtle -kb-border-subtle #a78bfa;
+    -fx-border-color: rgba(255, 255, 255, 0.20) rgba(255, 255, 255, 0.18) rgba(0, 0, 0, 0.50) #a78bfa;
 }
 
 .list-cell.kb-tool-cell-alarm .kb-tool-icon-badge {
@@ -2542,24 +2552,36 @@
     -fx-stroke-width: 0;
 }
 
-.list-cell.kb-tool-cell-alarm,
-.list-cell.kb-tool-cell-timer,
-.list-cell.kb-tool-cell-reminder,
-.list-cell.kb-tool-cell-alarm:odd,
-.list-cell.kb-tool-cell-timer:odd,
-.list-cell.kb-tool-cell-reminder:odd,
-.list-cell.kb-tool-cell-alarm:selected,
-.list-cell.kb-tool-cell-timer:selected,
-.list-cell.kb-tool-cell-reminder:selected {
-    -fx-background-color: -kb-surface;
-    -fx-text-fill: -text;
-}
-
 .list-cell.kb-tool-cell-alarm:hover,
 .list-cell.kb-tool-cell-timer:hover,
 .list-cell.kb-tool-cell-reminder:hover {
-    -fx-background-color: -kb-surface-alt;
+    -fx-background-color:
+            rgba(0, 0, 0, 0.68),
+            linear-gradient(to bottom, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.06) 35%, rgba(0, 0, 0, 0.14)),
+            linear-gradient(to bottom, derive(-kb-surface-alt, 24%), derive(-kb-surface-alt, 6%));
     -fx-text-fill: -text;
+}
+
+.list-cell.kb-tool-cell-alarm:selected,
+.list-cell.kb-tool-cell-timer:selected,
+.list-cell.kb-tool-cell-reminder:selected {
+    -fx-background-color:
+            rgba(0, 0, 0, 0.70),
+            linear-gradient(to bottom, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.06) 35%, rgba(0, 0, 0, 0.16)),
+            linear-gradient(to bottom, derive(-kb-surface-alt, 28%), derive(-kb-surface, 10%));
+    -fx-text-fill: -text;
+}
+
+.list-cell.kb-tool-cell-alarm:selected {
+    -fx-border-color: rgba(245, 158, 11, 0.62) rgba(245, 158, 11, 0.50) rgba(245, 158, 11, 0.62) #f59e0b;
+}
+
+.list-cell.kb-tool-cell-timer:selected {
+    -fx-border-color: rgba(56, 189, 248, 0.62) rgba(56, 189, 248, 0.50) rgba(56, 189, 248, 0.62) #38bdf8;
+}
+
+.list-cell.kb-tool-cell-reminder:selected {
+    -fx-border-color: rgba(167, 139, 250, 0.62) rgba(167, 139, 250, 0.50) rgba(167, 139, 250, 0.62) #a78bfa;
 }
 
 .list-cell.kb-tool-cell-alarm:hover .label,
