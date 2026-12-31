@@ -79,6 +79,7 @@ $appImage = Join-Path $imageParent 'TypeAndCommand'
 $installerDir = Join-Path $dist 'installer'
 $msixRoot = Join-Path $dist 'msix'
 $mainClass = 'github.com.mekkiseghier.TypeAndCommand.Launcher'
+$manifestExecutable = 'TypeAndCommand.exe'
 $runtimeModules = 'java.se,java.desktop,jdk.accessibility,jdk.jsobject,jdk.unsupported,jdk.unsupported.desktop,jdk.crypto.ec,javafx.base,javafx.controls,javafx.fxml,javafx.graphics,javafx.media,javafx.swing,javafx.web'
 $iconSource = Join-Path $resourceIcons 'icon-512.png'
 $iconFile = Join-Path $PSScriptRoot 'app.ico'
@@ -171,6 +172,20 @@ Invoke-RequiredCommand -Command $jpackage -Arguments (@(
 if (-not (Test-Path -LiteralPath (Join-Path $appImage 'TypeAndCommand.exe') -PathType Leaf)) {
     throw "jpackage did not create the expected application image: $appImage"
 }
+foreach ($requiredPath in @(
+    'app\TypeAndCommand.cfg',
+    'runtime\lib\modules'
+)) {
+    if (-not (Test-Path -LiteralPath (Join-Path $appImage $requiredPath) -PathType Leaf)) {
+        throw "jpackage application image is missing required file '$requiredPath': $appImage"
+    }
+}
+$expectedJars = @($dependencyJars | ForEach-Object { $_.Name }) + $mainJarName
+foreach ($jarName in $expectedJars) {
+    if (-not (Test-Path -LiteralPath (Join-Path $appImage "app\$jarName") -PathType Leaf)) {
+        throw "jpackage application image is missing dependency JAR '$jarName': $appImage"
+    }
+}
 
 $testReadme = @'
 Type & Command - Portable Windows Test Build
@@ -219,7 +234,24 @@ if (-not $makeappxPath) {
     throw 'Windows SDK makeappx.exe was not found. Install the Windows 10/11 SDK on the runner.'
 }
 
-Get-ChildItem -LiteralPath $appImage -Force | Copy-Item -Destination $msixRoot -Recurse -Force
+New-Item -ItemType Directory -Path $msixRoot -Force | Out-Null
+foreach ($item in Get-ChildItem -LiteralPath $appImage -Force) {
+    Copy-Item -LiteralPath $item.FullName -Destination (Join-Path $msixRoot $item.Name) -Recurse -Force
+}
+foreach ($requiredPath in @(
+    $manifestExecutable,
+    "app\TypeAndCommand.cfg",
+    'runtime\lib\modules'
+)) {
+    if (-not (Test-Path -LiteralPath (Join-Path $msixRoot $requiredPath) -PathType Leaf)) {
+        throw "MSIX staging is missing required file '$requiredPath': $msixRoot"
+    }
+}
+foreach ($jarName in $expectedJars) {
+    if (-not (Test-Path -LiteralPath (Join-Path $msixRoot "app\$jarName") -PathType Leaf)) {
+        throw "MSIX staging is missing dependency JAR '$jarName': $msixRoot"
+    }
+}
 $assets = Join-Path $msixRoot 'Assets'
 New-Item -ItemType Directory -Path $assets -Force | Out-Null
 $sourceImage = [System.Drawing.Image]::FromFile($iconSource)
@@ -292,7 +324,7 @@ $manifest = @"
     <Resource Language="en-us" />
   </Resources>
   <Applications>
-    <Application Id="TypeAndCommandApp" Executable="TypeAndCommand.exe" EntryPoint="Windows.FullTrustApplication">
+    <Application Id="TypeAndCommandApp" Executable="$manifestExecutable" EntryPoint="Windows.FullTrustApplication">
       <uap:VisualElements DisplayName="$escapedDisplayName" Description="Type &amp; Command - Floating Keyboard, Command Bar &amp; Productivity Suite"
                           BackgroundColor="#05070a" Square44x44Logo="Assets\Square44x44Logo.png"
                           Square150x150Logo="Assets\Square150x150Logo.png">
@@ -323,5 +355,46 @@ Invoke-RequiredCommand -Command $makeappxPath -Arguments @(
     '/p', $msixPath,
     '/o'
 )
+
+Add-Type -AssemblyName System.IO.Compression
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$msixArchive = [System.IO.Compression.ZipFile]::OpenRead($msixPath)
+try {
+    $archivePaths = @($msixArchive.Entries | ForEach-Object { $_.FullName.Replace('\', '/') })
+    $packedManifestEntry = $msixArchive.GetEntry('AppxManifest.xml')
+    if (-not $packedManifestEntry) {
+        throw "Generated MSIX does not contain AppxManifest.xml: $msixPath"
+    }
+    $manifestReader = New-Object System.IO.StreamReader($packedManifestEntry.Open())
+    try {
+        [xml]$packedManifest = $manifestReader.ReadToEnd()
+    } finally {
+        $manifestReader.Dispose()
+    }
+    $packedApplication = $packedManifest.SelectSingleNode("//*[local-name()='Application']")
+    if (-not $packedApplication) {
+        throw "Generated MSIX manifest has no Application element: $msixPath"
+    }
+    $executablePath = $packedApplication.GetAttribute('Executable').Replace('\', '/')
+    if ([string]::IsNullOrWhiteSpace($executablePath) -or
+        [System.IO.Path]::IsPathRooted($executablePath) -or
+        $executablePath -match '(^|/)\.\.(/|$)') {
+        throw "Generated MSIX manifest has an invalid executable path: '$executablePath'"
+    }
+    $executableDirectory = [System.IO.Path]::GetDirectoryName($executablePath.Replace('/', '\')).Replace('\', '/')
+    $relativePrefix = if ([string]::IsNullOrEmpty($executableDirectory)) { '' } else { "$executableDirectory/" }
+    $requiredEntries = @(
+        $executablePath,
+        "${relativePrefix}app/TypeAndCommand.cfg",
+        "${relativePrefix}runtime/lib/modules"
+    ) + @($expectedJars | ForEach-Object { "${relativePrefix}app/$_" })
+    foreach ($entry in $requiredEntries) {
+        if ($archivePaths -notcontains $entry) {
+            throw "Generated MSIX is missing '$entry' beside manifest executable '$executablePath': $msixPath"
+        }
+    }
+} finally {
+    $msixArchive.Dispose()
+}
 
 Write-Host "Created Windows release artifacts in $dist"

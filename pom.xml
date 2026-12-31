@@ -6,7 +6,7 @@
 
     <groupId>github.com.mekkiseghier</groupId>
     <artifactId>TypeAndCommand</artifactId>
-    <version>1.0.1</version>
+    <version>1.0.2</version>
     <name>Type &amp; Command</name>
     <description>On-screen productivity keyboard and per-app command launcher</description>
     <organization>
