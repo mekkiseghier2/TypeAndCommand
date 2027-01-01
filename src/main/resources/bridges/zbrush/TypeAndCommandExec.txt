@@ -1,6 +1,0 @@
-[IButton,???, "TypeAndCommandExec",
-    [If, [FileExists, "{{ZSCRIPT_FILE}}"],
-        [FileNameSetNext, "{{ZSCRIPT_FILE}}"]
-        [IPress, "ZScript:Load"]
-    ]
-,0,0.5]

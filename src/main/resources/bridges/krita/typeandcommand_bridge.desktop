@@ -1,8 +1,0 @@
-[Desktop Entry]
-Type=Service
-ServiceTypes=Krita/PythonPlugin
-X-KDE-Library=typeandcommand_bridge
-X-Python-2-Compatible=false
-X-Krita-Manual=
-Name=Type & Command Bridge
-Comment=Connects Krita actions and Python scripts to Type & Command over localhost.
